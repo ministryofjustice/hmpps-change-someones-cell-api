@@ -28,6 +28,7 @@ import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentSyncR
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.NomisBedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.service.BedAssignmentSyncService
 import uk.gov.justice.hmpps.kotlin.common.ErrorResponse
+import java.util.UUID
 
 /**
  * Where hmpps-prisoner-from-nomis-migration writes NOMIS bed assignment history, following the CSRA API's
@@ -94,13 +95,54 @@ class BedAssignmentNomisSyncResource(
       ),
     ],
   )
-  fun sync(
+  fun syncAll(
     @Parameter(description = "The prisoner number", example = "A1234AA")
     @PathVariable
     @Pattern(regexp = "^[A-Z][0-9]{4}[A-Z]{2}$", message = "prisonerNumber must be in the format A1234BC")
     prisonerNumber: String,
     @RequestBody @Valid assignments: List<NomisBedAssignment>,
   ): BedAssignmentSyncResponse = bedAssignmentSyncService.sync(prisonerNumber, assignments)
+
+  @PostMapping("/sync/{prisonerNumber}/assignment")
+  @Operation(
+    summary = "Synchronise a single bed assignment created in Nomis NOMIS",
+    description = "Creates the assignment and returns its DPS id. Requires role ROLE_CELL_MOVEMENTS__SYNC__RW",
+    responses = [
+      ApiResponse(responseCode = "200", description = "Bed assignment synchronised"),
+      ApiResponse(
+        responseCode = "400",
+        description = "Invalid prisoner number or assignment",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+      ),
+    ],
+  )
+  fun create(
+    @Parameter(description = "The prisoner number", example = "A1234AA")
+    @PathVariable
+    @Pattern(regexp = "^[A-Z][0-9]{4}[A-Z]{2}$", message = "prisonerNumber must be in the format A1234BC")
+    prisonerNumber: String,
+    @RequestBody @Valid assignment: NomisBedAssignment,
+  ): BedAssignmentNomisMapping = bedAssignmentSyncService.create(prisonerNumber, assignment)
+
+  @PutMapping("/sync/assignment/{id}")
+  @Operation(
+    summary = "Synchronise a single bed assignment from NOMIS",
+    description = "Updates the assignment identified by its UUID, Requires role ROLE_CELL_MOVEMENTS__SYNC__RW",
+    responses = [
+      ApiResponse(responseCode = "200", description = "Bed assignment synchronised"),
+      ApiResponse(
+        responseCode = "400",
+        description = "Invalid prisoner number or assignment",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+      ),
+    ],
+  )
+  fun update(
+    @Parameter(description = "The prisoner number", example = "A1234AA")
+    @PathVariable
+    id: UUID,
+    @RequestBody @Valid assignment: NomisBedAssignment,
+  ) = bedAssignmentSyncService.update(id, assignment)
 
   @GetMapping("/{prisonerNumber}")
   @Operation(
