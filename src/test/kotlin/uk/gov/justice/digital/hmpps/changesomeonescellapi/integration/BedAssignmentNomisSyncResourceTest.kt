@@ -194,6 +194,22 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `single create rejects a duplicate with conflict error`() {
+      createSingle(PRISONER_NUMBER, firstCell())
+      webTestClient.post().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("Prisoner A1234AA already has a bed assignment for Nomis id 1234-1")
+        }
+
+      assertThat(bedAssignmentRepository.count()).isOne()
+    }
+
+    @Test
     fun `single update returns 400 for a badly formed prisoner number`() {
       val id = UUID.randomUUID()
       webTestClient.put().uri("/nomis-sync/bed-assignments/sync/not-a-prisoner/assignment/$id")
@@ -228,6 +244,20 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
         .expectBody()
         .jsonPath("$.userMessage").value<String> {
           assertThat(it).contains("Bed assignment $id belongs to $PRISONER_NUMBER, not Z9999ZZ")
+        }
+    }
+
+    @Test
+    fun `single update rejects incorrect booking or sequence`() {
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell().copy(bookingId = 9999L, sequence = 99))
+        .exchange()
+        .expectStatus().isBadRequest
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("Booking and sequence do not match for bed assignment $id: existing: ${firstCell().bookingId}-${firstCell().sequence}, new: 9999-99")
         }
     }
 

@@ -66,6 +66,13 @@ class BedAssignmentSyncService(
       throw ValidationException("Bed assignment $id belongs to ${existing.prisonerNumber}, not $prisonerNumber")
     }
 
+    if (
+      existingNomis != null &&
+      (existingNomis.nomisBookingId != assignment.bookingId || existingNomis.nomisSequence != assignment.sequence)
+    ) {
+      throw ValidationException("Booking and sequence do not match for bed assignment $id: existing: ${existingNomis.nomisBookingId}-${existingNomis.nomisSequence}, new: ${assignment.bookingId}-${assignment.sequence}")
+    }
+
     with(existing) {
       locationId = assignment.locationId
       locationKey = assignment.locationKey()

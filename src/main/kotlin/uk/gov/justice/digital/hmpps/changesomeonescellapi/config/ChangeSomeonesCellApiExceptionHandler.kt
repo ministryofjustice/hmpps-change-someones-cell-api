@@ -136,6 +136,18 @@ class ChangeSomeonesCellApiExceptionHandler {
       ),
     ).also { log.info("Duplicate cell movement: {}", e.message) }
 
+  @ExceptionHandler(DuplicateBedAssignmentException::class)
+  fun handleDuplicateBedAssignmentException(e: DuplicateBedAssignmentException): ResponseEntity<ErrorResponse> = ResponseEntity
+    .status(CONFLICT)
+    .body(
+      ErrorResponse(
+        status = CONFLICT,
+        errorCode = ErrorCode.DuplicateBedAssignment.name,
+        userMessage = "Conflict: ${e.message}",
+        developerMessage = e.message,
+      ),
+    ).also { log.info("Duplicate bed assignment: {}", e.message) }
+
   // The two that whereabouts-api threw away by mapping every prison-api error to a 500. The UI's
   // cell-not-available page and its "open in P-NOMIS" message both depend on getting these back.
   @ExceptionHandler(CellNotAvailableException::class)
@@ -217,6 +229,8 @@ class PrisonerNotFoundException(prisonerNumber: String) : Exception("No prisoner
 class PrisonerNotInPrisonException(prisonerNumber: String) : Exception("Prisoner $prisonerNumber is not currently in a prison and cannot be moved")
 
 class DuplicateCellMovementException(prisonerNumber: String, locationKey: String) : Exception("Prisoner $prisonerNumber was already moved to $locationKey moments ago")
+
+class DuplicateBedAssignmentException(prisonerNumber: String, bookingId: Long, sequence: Int) : Exception("Prisoner $prisonerNumber already has a bed assignment for Nomis id $bookingId-$sequence")
 
 /**
  * No cell movement is recorded against this bed assignment, in either our own records or the ones
