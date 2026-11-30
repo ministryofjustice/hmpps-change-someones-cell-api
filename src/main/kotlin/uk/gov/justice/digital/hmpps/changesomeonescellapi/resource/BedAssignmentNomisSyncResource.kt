@@ -124,7 +124,7 @@ class BedAssignmentNomisSyncResource(
     @RequestBody @Valid assignment: NomisBedAssignment,
   ): BedAssignmentNomisMapping = bedAssignmentSyncService.create(prisonerNumber, assignment)
 
-  @PutMapping("/sync/assignment/{id}")
+  @PutMapping("/sync/{prisonerNumber}/assignment/{id}")
   @Operation(
     summary = "Synchronise a single bed assignment from NOMIS",
     description = "Updates the assignment identified by its UUID, Requires role ROLE_CELL_MOVEMENTS__SYNC__RW",
@@ -140,9 +140,13 @@ class BedAssignmentNomisSyncResource(
   fun update(
     @Parameter(description = "The prisoner number", example = "A1234AA")
     @PathVariable
+    @Pattern(regexp = "^[A-Z][0-9]{4}[A-Z]{2}$", message = "prisonerNumber must be in the format A1234BC")
+    prisonerNumber: String,
+    @Parameter(description = "The bed-assignment id", example = "0199e3c0-0000-7000-8000-000000000001")
+    @PathVariable
     id: UUID,
     @RequestBody @Valid assignment: NomisBedAssignment,
-  ) = bedAssignmentSyncService.update(id, assignment)
+  ) = bedAssignmentSyncService.update(prisonerNumber, id, assignment)
 
   @GetMapping("/{prisonerNumber}")
   @Operation(

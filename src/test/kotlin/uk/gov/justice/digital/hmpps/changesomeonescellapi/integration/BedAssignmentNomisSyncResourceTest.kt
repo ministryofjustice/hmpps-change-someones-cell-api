@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.ParameterizedTypeReference
-import org.springframework.data.jpa.domain.AbstractPersistable_.id
 import org.springframework.test.web.reactive.server.expectBody
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentNomisMapping
@@ -100,7 +99,7 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
 
     @Test
     fun `single update returns 401 without a token`() {
-      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/assignment/$cellId")
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$cellId")
         .bodyValue(firstCell())
         .exchange()
         .expectStatus().isUnauthorized
@@ -108,7 +107,7 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
 
     @Test
     fun `single update returns 403 without the sync role`() {
-      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/assignment/$cellId")
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$cellId")
         .headers(setAuthorisation(roles = listOf("ROLE_CELL_MOVEMENTS__RW")))
         .bodyValue(firstCell())
         .exchange()
@@ -195,9 +194,19 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `single update returns 400 for a badly formed prisoner number`() {
+      val id = UUID.randomUUID()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/not-a-prisoner/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isBadRequest
+    }
+
+    @Test
     fun `single update validates the assignment`() {
       val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
-      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/assignment/$id")
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$id")
         .headers(setAuthorisation(roles = syncRole))
         .bodyValue(firstCell().copy(createdBy = "x".repeat(65)))
         .exchange()
@@ -205,6 +214,20 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
         .expectBody()
         .jsonPath("$.userMessage").value<String> {
           assertThat(it).contains("createdBy must be no more than 64 characters")
+        }
+    }
+
+    @Test
+    fun `single update rejects incorrect prisoner number`() {
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/Z9999ZZ/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isBadRequest
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("Bed assignment $id belongs to $PRISONER_NUMBER, not Z9999ZZ")
         }
     }
 
@@ -395,8 +418,8 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
         assignmentReasonCode = "GM",
         createdBy = "OTHER_USER",
       )
-      updateSingle(created.id.toString(), changed)
-      updateSingle(created.id.toString(), changed)
+      updateSingle(PRISONER_NUMBER, created.id.toString(), changed)
+      updateSingle(PRISONER_NUMBER, created.id.toString(), changed)
 
       with(bedAssignmentRepository.findById(created.id).orElseThrow()) {
         assertThat(locationId).isEqualTo(otherCellId)
@@ -486,8 +509,8 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
     .expectBody<BedAssignmentNomisMapping>()
     .returnResult().responseBody!!
 
-  private fun updateSingle(id: String, assignment: NomisBedAssignment) = webTestClient.put()
-    .uri("/nomis-sync/bed-assignments/sync/assignment/$id")
+  private fun updateSingle(prisonerNumber: String, id: String, assignment: NomisBedAssignment) = webTestClient.put()
+    .uri("/nomis-sync/bed-assignments/sync/$prisonerNumber/assignment/$id")
     .headers(setAuthorisation(roles = syncRole))
     .bodyValue(assignment)
     .exchange()

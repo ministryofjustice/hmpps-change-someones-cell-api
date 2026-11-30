@@ -56,15 +56,17 @@ class BedAssignmentSyncService(
     return mapping
   }
 
-  fun update(id: UUID, assignment: NomisBedAssignment) {
+  fun update(prisonerNumber: String, id: UUID, assignment: NomisBedAssignment) {
     val existingNomis = bedAssignmentNomisRepository.findByIdOrNull(id)
     val existing = existingNomis?.bedAssignment
       ?: bedAssignmentRepository.findByIdOrNull(id)
       ?: throw ValidationException("No bed assignment with id $id")
 
-    val prisonerNumber = existing.prisonerNumber
+    if (existing.prisonerNumber != prisonerNumber) {
+      throw ValidationException("Bed assignment $id belongs to ${existing.prisonerNumber}, not $prisonerNumber")
+    }
+
     with(existing) {
-      this.prisonerNumber = prisonerNumber
       locationId = assignment.locationId
       locationKey = assignment.locationKey()
       startAt = assignment.assignmentDateTime
