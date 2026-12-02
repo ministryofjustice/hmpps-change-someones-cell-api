@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.DuplicateBedAssignmentErrorResponse
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.Roles
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentNomisMapping
@@ -108,11 +109,16 @@ class BedAssignmentNomisSyncResource(
     summary = "Synchronise a single bed assignment created in NOMIS",
     description = "Creates the assignment and returns its DPS id. Requires role ROLE_CELL_MOVEMENTS__SYNC__RW",
     responses = [
-      ApiResponse(responseCode = "200", description = "Bed assignment synchronised"),
+      ApiResponse(responseCode = "200", description = "Bed assignment created"),
       ApiResponse(
         responseCode = "400",
         description = "Invalid prisoner number or assignment",
         content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+      ),
+      ApiResponse(
+        responseCode = "409",
+        description = "Conflict: duplicate bed assignment; this booking and sequence already exists",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = DuplicateBedAssignmentErrorResponse::class))],
       ),
     ],
   )
@@ -133,6 +139,11 @@ class BedAssignmentNomisSyncResource(
       ApiResponse(
         responseCode = "400",
         description = "Invalid prisoner number or assignment",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+      ),
+      ApiResponse(
+        responseCode = "404",
+        description = "Bed assignment not found",
         content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
       ),
     ],

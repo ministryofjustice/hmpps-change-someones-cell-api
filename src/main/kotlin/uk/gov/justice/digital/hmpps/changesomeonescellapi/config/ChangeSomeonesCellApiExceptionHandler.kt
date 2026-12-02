@@ -2,7 +2,6 @@ package uk.gov.justice.digital.hmpps.changesomeonescellapi.config
 
 import jakarta.validation.ValidationException
 import org.slf4j.LoggerFactory
-import org.springframework.http.HttpStatus
 import org.springframework.http.HttpStatus.BAD_REQUEST
 import org.springframework.http.HttpStatus.CONFLICT
 import org.springframework.http.HttpStatus.FORBIDDEN
@@ -155,7 +154,7 @@ class ChangeSomeonesCellApiExceptionHandler {
     .status(CONFLICT)
     .body(
       DuplicateBedAssignmentErrorResponse(
-        status = CONFLICT,
+        status = CONFLICT.value(),
         errorCode = ErrorCode.DuplicateBedAssignment.name,
         userMessage = "Conflict: ${e.message}",
         developerMessage = e.message,
@@ -246,11 +245,7 @@ class ChangeSomeonesCellApiExceptionHandler {
 
 class PrisonerNotFoundException(prisonerNumber: String) : Exception("No prisoner found for prisoner number $prisonerNumber")
 
-class BedAssignmentNotFoundException(
-  prisonerNumber: String,
-  bookingId: Long,
-  sequence: Int,
-) : Exception("No bed assignment found for prisoner $prisonerNumber with booking id $bookingId and sequence $sequence")
+class BedAssignmentNotFoundException(id: UUID) : Exception("No bed assignment found with id $id")
 
 class PrisonerNotInPrisonException(prisonerNumber: String) : Exception("Prisoner $prisonerNumber is not currently in a prison and cannot be moved")
 
@@ -292,7 +287,7 @@ class CellSwapUnavailableException(message: String?) : Exception(message ?: "No 
 class PrisonerRecordLockedException : Exception("Resource locked, possibly in use in P-Nomis.")
 
 data class DuplicateBedAssignmentErrorResponse(
-  val status: HttpStatus,
+  val status: Int,
   val errorCode: String? = null,
   val userMessage: String? = null,
   val developerMessage: String? = null,

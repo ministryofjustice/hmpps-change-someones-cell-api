@@ -63,7 +63,7 @@ class BedAssignmentSyncService(
 
   fun update(prisonerNumber: String, id: UUID, assignment: NomisBedAssignment) {
     val existingNomis = bedAssignmentNomisRepository.findByIdOrNull(id)
-      ?: throw BedAssignmentNotFoundException(prisonerNumber, assignment.bookingId, assignment.sequence)
+      ?: throw BedAssignmentNotFoundException(id)
     val existing = existingNomis.bedAssignment
 
     if (existing.prisonerNumber != prisonerNumber) {

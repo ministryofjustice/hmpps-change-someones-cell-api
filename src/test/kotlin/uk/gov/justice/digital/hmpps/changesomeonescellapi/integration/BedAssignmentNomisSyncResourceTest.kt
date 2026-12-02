@@ -238,6 +238,18 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `single update rejects nonexistent id`() {
+      val id = UUID.randomUUID()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isNotFound
+        .expectBody()
+        .jsonPath("$.userMessage").isEqualTo("Not found: No bed assignment found with id $id")
+    }
+
+    @Test
     fun `single update rejects incorrect prisoner number`() {
       val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
       webTestClient.put().uri("/nomis-sync/bed-assignments/sync/Z9999ZZ/assignment/$id")
