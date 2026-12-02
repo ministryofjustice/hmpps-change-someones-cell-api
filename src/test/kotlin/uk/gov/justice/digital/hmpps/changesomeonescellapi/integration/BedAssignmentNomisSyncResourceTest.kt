@@ -195,7 +195,7 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
 
     @Test
     fun `single create rejects a duplicate with conflict error`() {
-      createSingle(PRISONER_NUMBER, firstCell())
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id
       webTestClient.post().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment")
         .headers(setAuthorisation(roles = syncRole))
         .bodyValue(firstCell())
@@ -203,8 +203,12 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
         .expectStatus().isEqualTo(409)
         .expectBody()
         .jsonPath("$.userMessage").value<String> {
-          assertThat(it).contains("Prisoner A1234AA already has a bed assignment for Nomis id 1234-1")
+          assertThat(it).contains("Prisoner A1234AA already has a bed assignment for Nomis id 1234-1 with existing id $id")
         }
+        .jsonPath("$.moreInfo.prisonerNumber").isEqualTo(PRISONER_NUMBER)
+        .jsonPath("$.moreInfo.bookingId").isEqualTo(BOOKING_ID.toString())
+        .jsonPath("$.moreInfo.sequence").isEqualTo("1")
+        .jsonPath("$.moreInfo.existingId").isEqualTo(id.toString())
 
       assertThat(bedAssignmentRepository.count()).isOne()
     }

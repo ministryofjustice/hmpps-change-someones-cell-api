@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.changesomeonescellapi.config
 
 import jakarta.validation.ValidationException
 import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
 import org.springframework.http.HttpStatus.BAD_REQUEST
 import org.springframework.http.HttpStatus.CONFLICT
 import org.springframework.http.HttpStatus.FORBIDDEN
@@ -19,6 +20,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import uk.gov.justice.hmpps.kotlin.common.ErrorResponse
+import java.util.UUID
 
 @RestControllerAdvice
 class ChangeSomeonesCellApiExceptionHandler {
@@ -100,6 +102,18 @@ class ChangeSomeonesCellApiExceptionHandler {
       ),
     ).also { log.info("Prisoner not found: {}", e.message) }
 
+  @ExceptionHandler(BedAssignmentNotFoundException::class)
+  fun handleBedAssignmentNotFoundException(e: BedAssignmentNotFoundException): ResponseEntity<ErrorResponse> = ResponseEntity
+    .status(NOT_FOUND)
+    .body(
+      ErrorResponse(
+        status = NOT_FOUND,
+        errorCode = ErrorCode.BedAssignmentNotFound.name,
+        userMessage = "Not found: ${e.message}",
+        developerMessage = e.message,
+      ),
+    ).also { log.info("Not found: {}", e.message) }
+
   @ExceptionHandler(PrisonerNotInPrisonException::class)
   fun handlePrisonerNotInPrisonException(e: PrisonerNotInPrisonException): ResponseEntity<ErrorResponse> = ResponseEntity
     .status(NOT_FOUND)
@@ -137,14 +151,20 @@ class ChangeSomeonesCellApiExceptionHandler {
     ).also { log.info("Duplicate cell movement: {}", e.message) }
 
   @ExceptionHandler(DuplicateBedAssignmentException::class)
-  fun handleDuplicateBedAssignmentException(e: DuplicateBedAssignmentException): ResponseEntity<ErrorResponse> = ResponseEntity
+  fun handleDuplicateBedAssignmentException(e: DuplicateBedAssignmentException): ResponseEntity<DuplicateBedAssignmentErrorResponse> = ResponseEntity
     .status(CONFLICT)
     .body(
-      ErrorResponse(
+      DuplicateBedAssignmentErrorResponse(
         status = CONFLICT,
         errorCode = ErrorCode.DuplicateBedAssignment.name,
         userMessage = "Conflict: ${e.message}",
         developerMessage = e.message,
+        moreInfo = mapOf(
+          "prisonerNumber" to e.prisonerNumber,
+          "bookingId" to e.bookingId.toString(),
+          "sequence" to e.sequence.toString(),
+          "existingId" to e.existingId.toString(),
+        ),
       ),
     ).also { log.info("Duplicate bed assignment: {}", e.message) }
 
@@ -226,11 +246,22 @@ class ChangeSomeonesCellApiExceptionHandler {
 
 class PrisonerNotFoundException(prisonerNumber: String) : Exception("No prisoner found for prisoner number $prisonerNumber")
 
+class BedAssignmentNotFoundException(
+  prisonerNumber: String,
+  bookingId: Long,
+  sequence: Int,
+) : Exception("No bed assignment found for prisoner $prisonerNumber with booking id $bookingId and sequence $sequence")
+
 class PrisonerNotInPrisonException(prisonerNumber: String) : Exception("Prisoner $prisonerNumber is not currently in a prison and cannot be moved")
 
 class DuplicateCellMovementException(prisonerNumber: String, locationKey: String) : Exception("Prisoner $prisonerNumber was already moved to $locationKey moments ago")
 
-class DuplicateBedAssignmentException(prisonerNumber: String, bookingId: Long, sequence: Int) : Exception("Prisoner $prisonerNumber already has a bed assignment for Nomis id $bookingId-$sequence")
+class DuplicateBedAssignmentException(
+  val prisonerNumber: String,
+  val bookingId: Long,
+  val sequence: Int,
+  val existingId: UUID? = null,
+) : Exception("Prisoner $prisonerNumber already has a bed assignment for Nomis id $bookingId-$sequence with existing id $existingId")
 
 /**
  * No cell movement is recorded against this bed assignment, in either our own records or the ones
@@ -259,3 +290,11 @@ class CellSwapUnavailableException(message: String?) : Exception(message ?: "No 
 
 /** prison-api could not lock the booking row - someone has the prisoner open in P-NOMIS. */
 class PrisonerRecordLockedException : Exception("Resource locked, possibly in use in P-Nomis.")
+
+data class DuplicateBedAssignmentErrorResponse(
+  val status: HttpStatus,
+  val errorCode: String? = null,
+  val userMessage: String? = null,
+  val developerMessage: String? = null,
+  val moreInfo: Map<String, Any>,
+)

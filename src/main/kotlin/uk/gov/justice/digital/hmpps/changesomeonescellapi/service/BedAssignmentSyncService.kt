@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.BedAssignmentNotFoundException
+import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.DuplicateBedAssignmentException
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentNomisMapping
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentSyncResponse
@@ -50,6 +52,9 @@ class BedAssignmentSyncService(
     .also { track("bed-assignments-synchronised", prisonerNumber, it) }
 
   fun create(prisonerNumber: String, assignment: NomisBedAssignment): BedAssignmentNomisMapping {
+    bedAssignmentNomisRepository.findByNomisBookingIdAndNomisSequence(assignment.bookingId, assignment.sequence)?.let {
+      throw DuplicateBedAssignmentException(prisonerNumber, assignment.bookingId, assignment.sequence, existingId = it.bedAssignmentId!!)
+    }
     val result = doCreate(prisonerNumber, assignment)
     val mapping = BedAssignmentNomisMapping(id = result.id!!, bookingId = assignment.bookingId, sequence = assignment.sequence)
     track("bed-assignment-created", result.toDto())
@@ -58,34 +63,18 @@ class BedAssignmentSyncService(
 
   fun update(prisonerNumber: String, id: UUID, assignment: NomisBedAssignment) {
     val existingNomis = bedAssignmentNomisRepository.findByIdOrNull(id)
-    val existing = existingNomis?.bedAssignment
-      ?: bedAssignmentRepository.findByIdOrNull(id)
-      ?: throw ValidationException("No bed assignment with id $id")
+      ?: throw BedAssignmentNotFoundException(prisonerNumber, assignment.bookingId, assignment.sequence)
+    val existing = existingNomis.bedAssignment
 
     if (existing.prisonerNumber != prisonerNumber) {
       throw ValidationException("Bed assignment $id belongs to ${existing.prisonerNumber}, not $prisonerNumber")
     }
 
-    if (
-      existingNomis != null &&
-      (existingNomis.nomisBookingId != assignment.bookingId || existingNomis.nomisSequence != assignment.sequence)
-    ) {
+    if (existingNomis.nomisBookingId != assignment.bookingId || existingNomis.nomisSequence != assignment.sequence) {
       throw ValidationException("Booking and sequence do not match for bed assignment $id: existing: ${existingNomis.nomisBookingId}-${existingNomis.nomisSequence}, new: ${assignment.bookingId}-${assignment.sequence}")
     }
 
-    with(existing) {
-      locationId = assignment.locationId
-      locationKey = assignment.locationKey()
-      startAt = assignment.assignmentDateTime
-      startReason = assignment.assignmentReasonCode
-      endAt = assignment.assignmentEndDateTime
-      recordedBy = assignment.createdBy
-      cellMovementId = cellMovementId ?: assignment.cellMovementId()
-    }
-    existingNomis?.apply {
-      livingUnitId = assignment.livingUnitId
-      livingUnitDescription = assignment.livingUnitDescription
-    }
+    doUpdate(existingNomis, prisonerNumber, assignment)
     track("bed-assignment-updated", existing.toDto())
   }
 

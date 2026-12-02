@@ -9,7 +9,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Pattern
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.security.access.prepost.PreAuthorize
@@ -22,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
-import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.DuplicateBedAssignmentException
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.Roles
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentNomisMapping
@@ -124,14 +122,7 @@ class BedAssignmentNomisSyncResource(
     @Pattern(regexp = "^[A-Z][0-9]{4}[A-Z]{2}$", message = "prisonerNumber must be in the format A1234BC")
     prisonerNumber: String,
     @RequestBody @Valid assignment: NomisBedAssignment,
-  ): BedAssignmentNomisMapping = try {
-    bedAssignmentSyncService.create(prisonerNumber, assignment)
-  } catch (e: DataIntegrityViolationException) {
-    if (e.message?.contains("duplicate key value violates unique constraint \"bed_assignment_nomis_key_unique\"") == true) {
-      throw DuplicateBedAssignmentException(prisonerNumber, assignment.bookingId, assignment.sequence)
-    }
-    throw e
-  }
+  ): BedAssignmentNomisMapping = bedAssignmentSyncService.create(prisonerNumber, assignment)
 
   @PutMapping("/sync/{prisonerNumber}/assignment/{id}")
   @Operation(

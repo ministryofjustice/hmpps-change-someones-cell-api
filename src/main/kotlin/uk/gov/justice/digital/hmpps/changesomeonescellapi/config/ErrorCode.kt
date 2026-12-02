@@ -17,4 +17,5 @@ enum class ErrorCode(val errorCode: Int) {
   CellSwapUnavailable(106),
   CellMovementReasonNotFound(107),
   DuplicateBedAssignment(108),
+  BedAssignmentNotFound(109),
 }
