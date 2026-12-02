@@ -3,8 +3,11 @@ package uk.gov.justice.digital.hmpps.changesomeonescellapi.service
 import com.microsoft.applicationinsights.TelemetryClient
 import jakarta.validation.ValidationException
 import org.slf4j.LoggerFactory
+import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.BedAssignmentNotFoundException
+import uk.gov.justice.digital.hmpps.changesomeonescellapi.config.DuplicateBedAssignmentException
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentNomisMapping
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentSyncResponse
@@ -17,12 +20,13 @@ import uk.gov.justice.digital.hmpps.changesomeonescellapi.jpa.repository.BedAssi
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.jpa.repository.CellMovementRepository
 import java.time.Clock
 import java.time.LocalDateTime
+import java.util.UUID
 
 /**
  * Receives a prisoner's bed assignment history from NOMIS, via hmpps-prisoner-from-nomis-migration, and
  * makes DPS hold exactly that (MAPA-481).
  *
- * The migration and the sync both send every row NOMIS holds for the prisoner, not a change. NOMIS
+ * The migration and full-history sync both send every row NOMIS holds for the prisoner, not a change. NOMIS
  * events say that something happened to a prisoner, not what (MAPA-291 paper section 7.1), so the sync
  * re-reads the prisoner and sends the lot. That makes a repeated or out-of-order call harmless: each
  * one leaves DPS matching NOMIS as it was when that call read it.
@@ -47,6 +51,33 @@ class BedAssignmentSyncService(
   fun sync(prisonerNumber: String, assignments: List<NomisBedAssignment>): BedAssignmentSyncResponse = replace(prisonerNumber, assignments)
     .also { track("bed-assignments-synchronised", prisonerNumber, it) }
 
+  fun create(prisonerNumber: String, assignment: NomisBedAssignment): BedAssignmentNomisMapping {
+    bedAssignmentNomisRepository.findByNomisBookingIdAndNomisSequence(assignment.bookingId, assignment.sequence)?.let {
+      throw DuplicateBedAssignmentException(prisonerNumber, assignment.bookingId, assignment.sequence, existingId = it.bedAssignmentId!!)
+    }
+    val result = doCreate(prisonerNumber, assignment)
+    val mapping = BedAssignmentNomisMapping(id = result.id!!, bookingId = assignment.bookingId, sequence = assignment.sequence)
+    track("bed-assignment-created", result.toDto())
+    return mapping
+  }
+
+  fun update(prisonerNumber: String, id: UUID, assignment: NomisBedAssignment) {
+    val existingNomis = bedAssignmentNomisRepository.findByIdOrNull(id)
+      ?: throw BedAssignmentNotFoundException(id)
+    val existing = existingNomis.bedAssignment
+
+    if (existing.prisonerNumber != prisonerNumber) {
+      throw ValidationException("Bed assignment $id belongs to ${existing.prisonerNumber}, not $prisonerNumber")
+    }
+
+    if (existingNomis.nomisBookingId != assignment.bookingId || existingNomis.nomisSequence != assignment.sequence) {
+      throw ValidationException("Booking and sequence do not match for bed assignment $id: existing: ${existingNomis.nomisBookingId}-${existingNomis.nomisSequence}, new: ${assignment.bookingId}-${assignment.sequence}")
+    }
+
+    doUpdate(existingNomis, prisonerNumber, assignment)
+    track("bed-assignment-updated", existing.toDto())
+  }
+
   @Transactional(readOnly = true)
   fun findAll(prisonerNumber: String): List<BedAssignment> = bedAssignmentRepository
     .findAllByPrisonerNumberOrderByStartAtAscIdAsc(prisonerNumber).map { it.toDto() }
@@ -67,9 +98,11 @@ class BedAssignmentSyncService(
     assignments.forEach { assignment ->
       val existing = held[assignment.bookingId to assignment.sequence]
       if (existing == null) {
-        created += create(prisonerNumber, assignment)
+        val saved = doCreate(prisonerNumber, assignment)
+        val mapping = BedAssignmentNomisMapping(id = saved.id!!, bookingId = assignment.bookingId, sequence = assignment.sequence)
+        created += mapping
       } else {
-        update(existing, prisonerNumber, assignment)
+        doUpdate(existing, prisonerNumber, assignment)
         updated += existing.toMapping()
       }
     }
@@ -87,7 +120,7 @@ class BedAssignmentSyncService(
     return BedAssignmentSyncResponse(created = created, updated = updated, deleted = deleted)
   }
 
-  private fun create(prisonerNumber: String, assignment: NomisBedAssignment): BedAssignmentNomisMapping {
+  private fun doCreate(prisonerNumber: String, assignment: NomisBedAssignment): BedAssignmentEntity {
     val saved = bedAssignmentRepository.save(
       BedAssignmentEntity(
         prisonerNumber = prisonerNumber,
@@ -111,10 +144,10 @@ class BedAssignmentSyncService(
         migratedAt = LocalDateTime.now(clock),
       ),
     )
-    return BedAssignmentNomisMapping(id = saved.id!!, bookingId = assignment.bookingId, sequence = assignment.sequence)
+    return saved
   }
 
-  private fun update(existing: BedAssignmentNomisEntity, prisonerNumber: String, assignment: NomisBedAssignment) {
+  private fun doUpdate(existing: BedAssignmentNomisEntity, prisonerNumber: String, assignment: NomisBedAssignment) {
     with(existing.bedAssignment) {
       this.prisonerNumber = prisonerNumber
       locationId = assignment.locationId
@@ -170,6 +203,20 @@ class BedAssignmentSyncService(
         "updated" to result.updated.size.toString(),
         "deleted" to result.deleted.size.toString(),
       ),
+      null,
+    )
+  }
+
+  private fun track(event: String, result: BedAssignment) {
+    log.info(
+      "{} for {}: {}",
+      event,
+      result.prisonerNumber,
+      result.id,
+    )
+    telemetryClient.trackEvent(
+      event,
+      mapOf("prisonerNumber" to result.prisonerNumber, "id" to result.id.toString()),
       null,
     )
   }

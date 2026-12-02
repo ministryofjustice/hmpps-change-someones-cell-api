@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.ParameterizedTypeReference
+import org.springframework.test.web.reactive.server.expectBody
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignment
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentNomisMapping
 import uk.gov.justice.digital.hmpps.changesomeonescellapi.dto.BedAssignmentSyncResponse
@@ -80,6 +81,40 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `single create returns 401 without a token`() {
+      webTestClient.post().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment")
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isUnauthorized
+    }
+
+    @Test
+    fun `single create returns 403 without the sync role`() {
+      webTestClient.post().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment")
+        .headers(setAuthorisation(roles = listOf("ROLE_CELL_MOVEMENTS__RW")))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isForbidden
+    }
+
+    @Test
+    fun `single update returns 401 without a token`() {
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$cellId")
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isUnauthorized
+    }
+
+    @Test
+    fun `single update returns 403 without the sync role`() {
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$cellId")
+        .headers(setAuthorisation(roles = listOf("ROLE_CELL_MOVEMENTS__RW")))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isForbidden
+    }
+
+    @Test
     fun `get returns 401 without a token`() {
       webTestClient.get().uri("/nomis-sync/bed-assignments/$PRISONER_NUMBER")
         .exchange()
@@ -136,6 +171,110 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
         .bodyValue(listOf(firstCell().copy(assignmentReasonCode = "THIRTEEN_CHAR")))
         .exchange()
         .expectStatus().isBadRequest
+    }
+
+    @Test
+    fun `single create returns 400 for a badly formed prisoner number`() {
+      webTestClient.post().uri("/nomis-sync/bed-assignments/sync/not-a-prisoner/assignment")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isBadRequest
+    }
+
+    @Test
+    fun `single create validates the assignment`() {
+      webTestClient.post().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell().copy(createdBy = " ", assignmentReasonCode = "THIRTEEN_CHAR"))
+        .exchange()
+        .expectStatus().isBadRequest
+
+      assertThat(bedAssignmentRepository.count()).isZero()
+    }
+
+    @Test
+    fun `single create rejects a duplicate with conflict error`() {
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id
+      webTestClient.post().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("Prisoner A1234AA already has a bed assignment for Nomis id 1234-1 with existing id $id")
+        }
+        .jsonPath("$.moreInfo.prisonerNumber").isEqualTo(PRISONER_NUMBER)
+        .jsonPath("$.moreInfo.bookingId").isEqualTo(BOOKING_ID.toString())
+        .jsonPath("$.moreInfo.sequence").isEqualTo("1")
+        .jsonPath("$.moreInfo.existingId").isEqualTo(id.toString())
+
+      assertThat(bedAssignmentRepository.count()).isOne()
+    }
+
+    @Test
+    fun `single update returns 400 for a badly formed prisoner number`() {
+      val id = UUID.randomUUID()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/not-a-prisoner/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isBadRequest
+    }
+
+    @Test
+    fun `single update validates the assignment`() {
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell().copy(createdBy = "x".repeat(65)))
+        .exchange()
+        .expectStatus().isBadRequest
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("createdBy must be no more than 64 characters")
+        }
+    }
+
+    @Test
+    fun `single update rejects nonexistent id`() {
+      val id = UUID.randomUUID()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isNotFound
+        .expectBody()
+        .jsonPath("$.userMessage").isEqualTo("Not found: No bed assignment found with id $id")
+    }
+
+    @Test
+    fun `single update rejects incorrect prisoner number`() {
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/Z9999ZZ/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell())
+        .exchange()
+        .expectStatus().isBadRequest
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("Bed assignment $id belongs to $PRISONER_NUMBER, not Z9999ZZ")
+        }
+    }
+
+    @Test
+    fun `single update rejects incorrect booking or sequence`() {
+      val id = createSingle(PRISONER_NUMBER, firstCell()).id.toString()
+      webTestClient.put().uri("/nomis-sync/bed-assignments/sync/$PRISONER_NUMBER/assignment/$id")
+        .headers(setAuthorisation(roles = syncRole))
+        .bodyValue(firstCell().copy(bookingId = 9999L, sequence = 99))
+        .exchange()
+        .expectStatus().isBadRequest
+        .expectBody()
+        .jsonPath("$.userMessage").value<String> {
+          assertThat(it).contains("Booking and sequence do not match for bed assignment $id: existing: ${firstCell().bookingId}-${firstCell().sequence}, new: 9999-99")
+        }
     }
 
     @Test
@@ -306,6 +445,46 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
   }
 
   @Nested
+  inner class SyncSingle {
+    @Test
+    fun `creates and updates one assignment without deleting other assignments`() {
+      val other = migrate(secondCell()).single()
+      val created = createSingle(PRISONER_NUMBER, firstCell())
+
+      assertThat(created.bookingId).isEqualTo(BOOKING_ID)
+      assertThat(created.sequence).isEqualTo(1)
+      assertThat(bedAssignmentRepository.findById(created.id).orElseThrow().locationKey).isEqualTo("MDI-A-1-001")
+
+      val changed = firstCell().copy(
+        livingUnitId = -9999,
+        livingUnitDescription = "MDI-B-2-001",
+        locationId = otherCellId,
+        assignmentDateTime = admitted.plusHours(1),
+        assignmentEndDateTime = null,
+        assignmentReasonCode = "GM",
+        createdBy = "OTHER_USER",
+      )
+      updateSingle(PRISONER_NUMBER, created.id.toString(), changed)
+      updateSingle(PRISONER_NUMBER, created.id.toString(), changed)
+
+      with(bedAssignmentRepository.findById(created.id).orElseThrow()) {
+        assertThat(locationId).isEqualTo(otherCellId)
+        assertThat(locationKey).isEqualTo("MDI-B-2-001")
+        assertThat(startAt).isEqualTo(admitted.plusHours(1))
+        assertThat(endAt).isNull()
+        assertThat(startReason).isEqualTo("GM")
+        assertThat(recordedBy).isEqualTo("OTHER_USER")
+      }
+      with(bedAssignmentNomisRepository.findByNomisBookingIdAndNomisSequence(BOOKING_ID, 1)!!) {
+        assertThat(livingUnitId).isEqualTo(-9999)
+        assertThat(livingUnitDescription).isEqualTo("MDI-B-2-001")
+      }
+      assertThat(bedAssignmentRepository.findById(other.id)).isPresent
+      assertThat(bedAssignmentRepository.count()).isEqualTo(2)
+    }
+  }
+
+  @Nested
   inner class Get {
     @Test
     fun `returns the prisoner's assignments oldest first`() {
@@ -364,8 +543,24 @@ class BedAssignmentNomisSyncResourceTest : IntegrationTestBase() {
     .bodyValue(assignments.toList())
     .exchange()
     .expectStatus().isOk
-    .expectBody(BedAssignmentSyncResponse::class.java)
+    .expectBody<BedAssignmentSyncResponse>()
     .returnResult().responseBody!!
+
+  private fun createSingle(prisonerNumber: String, assignment: NomisBedAssignment): BedAssignmentNomisMapping = webTestClient.post()
+    .uri("/nomis-sync/bed-assignments/sync/$prisonerNumber/assignment")
+    .headers(setAuthorisation(roles = syncRole))
+    .bodyValue(assignment)
+    .exchange()
+    .expectStatus().isOk
+    .expectBody<BedAssignmentNomisMapping>()
+    .returnResult().responseBody!!
+
+  private fun updateSingle(prisonerNumber: String, id: String, assignment: NomisBedAssignment) = webTestClient.put()
+    .uri("/nomis-sync/bed-assignments/sync/$prisonerNumber/assignment/$id")
+    .headers(setAuthorisation(roles = syncRole))
+    .bodyValue(assignment)
+    .exchange()
+    .expectStatus().isOk
 
   private fun snapshot() = bedAssignmentRepository.findAllByPrisonerNumberOrderByStartAtAscIdAsc(PRISONER_NUMBER).map { it.toRow() }
 

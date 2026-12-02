@@ -16,4 +16,6 @@ enum class ErrorCode(val errorCode: Int) {
   PrisonerRecordLocked(105),
   CellSwapUnavailable(106),
   CellMovementReasonNotFound(107),
+  DuplicateBedAssignment(108),
+  BedAssignmentNotFound(109),
 }
