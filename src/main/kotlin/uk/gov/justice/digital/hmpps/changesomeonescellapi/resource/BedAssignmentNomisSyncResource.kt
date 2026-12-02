@@ -105,7 +105,7 @@ class BedAssignmentNomisSyncResource(
 
   @PostMapping("/sync/{prisonerNumber}/assignment")
   @Operation(
-    summary = "Synchronise a single bed assignment created in Nomis NOMIS",
+    summary = "Synchronise a single bed assignment created in NOMIS",
     description = "Creates the assignment and returns its DPS id. Requires role ROLE_CELL_MOVEMENTS__SYNC__RW",
     responses = [
       ApiResponse(responseCode = "200", description = "Bed assignment synchronised"),
